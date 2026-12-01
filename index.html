@@ -51,10 +51,13 @@ const phone=()=>matchMedia('(max-width:899px)').matches;
 const drawer=on=>{$('#tr').classList.toggle('open',on);$('#bk').hidden=!on};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function api(p,body){
-  const r=await fetch('/api/'+p,{method:body?'POST':'GET',headers:{'x-admin-password':pw,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
-  const j=await r.json().catch(()=>({}));
-  if(r.status===401){sessionStorage.removeItem('pw');$('#lg').hidden=false}
-  if(!r.ok)throw new Error(j.error||r.status);return j;
+  for(let n=0;;n++){
+    const r=await fetch('/api/'+p,{method:body?'POST':'GET',headers:{'x-admin-password':pw,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
+    const j=await r.json().catch(()=>({}));
+    if(r.status===401){sessionStorage.removeItem('pw');$('#lg').hidden=false}
+    if(r.status===429&&n<4){await sleep(4000*(n+1));continue}
+    if(!r.ok)throw new Error(j.error||r.status);return j;
+  }
 }
 const iid=i=>i.engineInstance?.Id||i.path.split('/').pop();
 const cls=i=>Object.keys(i.engineInstance?.Details||{})[0]||'Instance';
@@ -65,7 +68,7 @@ async function wait(path,tick){
     const o=await api('op?path='+encodeURIComponent(path));
     if(o.done)return o;
     if(tick)tick(Math.round((Date.now()-t0)/1000));
-    await sleep(n<10?500:1200);
+    await sleep(n<3?700:1500);
   }
   throw new Error('Roblox terlalu lama membalas (>90 dtk). Coba lagi nanti.');
 }
@@ -74,18 +77,28 @@ async function done(o,tick){
   if(o.error)throw new Error(o.error.message||'Operasi gagal');
   return o.response||o;
 }
+const sizes={};
 async function fetchAll(id,tick){
-  let all=[],tok='';
-  for(let pg=0;pg<50;pg++){
-    const j=await done(await api('list?id='+id+(tok?'&pageToken='+encodeURIComponent(tok):'')),tick);
-    all=all.concat(j.instances||[]);tok=j.nextPageToken||'';
-    if(!tok)break;
+  let size=sizes[id]||30;
+  for(;;){
+    try{
+      let all=[],tok='';
+      for(let pg=0;pg<300;pg++){
+        const j=await done(await api('list?id='+id+'&size='+size+(tok?'&pageToken='+encodeURIComponent(tok):'')),tick);
+        all=all.concat(j.instances||[]);tok=j.nextPageToken||'';
+        if(tick)tick(null,all.length);
+        if(!tok)break;
+      }
+      sizes[id]=size;return all;
+    }catch(e){
+      if(/too large|422/i.test(e.message)&&size>1){size=Math.max(1,Math.floor(size/3));if(tick)tick(null,0);continue}
+      throw e;
+    }
   }
-  return all;
 }
 async function load(id,ul,expect){
   if(!ul.children.length)ul.innerHTML='<li class="row t">memuat…</li>';
-  const row=ul.firstElementChild,tick=s=>{if(row&&row.classList.contains('t'))row.textContent='memuat… '+s+' dtk'};
+  let cnt=0,sec=0;const row=ul.firstElementChild,tick=(s,c)=>{if(c!=null)cnt=c;if(s!=null)sec=s;if(row&&row.classList.contains('t'))row.textContent='memuat… '+cnt+' item'+(sec?' · '+sec+' dtk':'')};
   let all=await fetchAll(id,tick);
   if(!all.length&&expect){await sleep(1500);all=await fetchAll(id,tick)}
   const st=$('#tr').scrollTop,f=document.createDocumentFragment();
