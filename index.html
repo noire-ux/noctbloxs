@@ -79,26 +79,32 @@ async function done(o,tick){
 }
 const sizes={};
 async function fetchAll(id,tick){
-  let size=sizes[id]||30;
+  let size=sizes[id]||30,tried=[],echo='?';
   for(;;){
+    tried.push(size);
     try{
       let all=[],tok='';
       for(let pg=0;pg<300;pg++){
-        const j=await done(await api('list?id='+id+'&size='+size+(tok?'&pageToken='+encodeURIComponent(tok):'')),tick);
+        const o=await api('list?id='+id+'&size='+size+(tok?'&pageToken='+encodeURIComponent(tok):''));
+        if(pg===0)echo=o._maxPageSize??'tidak ada (list.js lama?)';
+        const j=await done(o,tick);
         all=all.concat(j.instances||[]);tok=j.nextPageToken||'';
-        if(tick)tick(null,all.length);
+        if(tick)tick(null,all.length,size);
         if(!tok)break;
       }
       sizes[id]=size;return all;
     }catch(e){
-      if(/too large|422/i.test(e.message)&&size>1){size=Math.max(1,Math.floor(size/3));if(tick)tick(null,0);continue}
+      if(/too large|422/i.test(e.message)){
+        if(size>1){size=Math.max(1,Math.floor(size/3));if(tick)tick(null,0,size);continue}
+        throw new Error(e.message+' | ukuran dicoba: '+tried.join('→')+' | server menerima: '+echo);
+      }
       throw e;
     }
   }
 }
 async function load(id,ul,expect){
   if(!ul.children.length)ul.innerHTML='<li class="row t">memuat…</li>';
-  let cnt=0,sec=0;const row=ul.firstElementChild,tick=(s,c)=>{if(c!=null)cnt=c;if(s!=null)sec=s;if(row&&row.classList.contains('t'))row.textContent='memuat… '+cnt+' item'+(sec?' · '+sec+' dtk':'')};
+  let cnt=0,sec=0,sz='';const row=ul.firstElementChild,tick=(s,c,z)=>{if(c!=null)cnt=c;if(s!=null)sec=s;if(z!=null)sz=z;if(row&&row.classList.contains('t'))row.textContent='memuat… '+cnt+' item'+(sz?' · hal '+sz:'')+(sec?' · '+sec+' dtk':'')};
   let all=await fetchAll(id,tick);
   if(!all.length&&expect){await sleep(1500);all=await fetchAll(id,tick)}
   const st=$('#tr').scrollTop,f=document.createDocumentFragment();
