@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="id"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ClubKit Script Editor</title>
+<style>
+:root{--bg:#0d1017;--pn:#151a24;--ln:#262d3b;--tx:#e6ebf5;--mu:#8793a8;--cy:#22d3ee;--vi:#a78bfa;--ok:#34d399;--er:#f87171}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:14px system-ui,sans-serif;display:flex;flex-direction:column}
+header{display:flex;gap:6px;align-items:center;padding:8px;background:var(--pn);border-bottom:1px solid var(--ln);flex-wrap:wrap}
+h1{font-size:14px;margin:0 auto 0 4px;background:linear-gradient(90deg,var(--cy),var(--vi));-webkit-background-clip:text;color:transparent}
+button,select{background:#1d2430;color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:7px 10px;font:inherit}
+button.p{background:linear-gradient(90deg,var(--cy),var(--vi));color:#06121a;border:0;font-weight:700}
+main{flex:1;display:flex;min-height:0;position:relative}
+aside{width:290px;background:var(--pn);border-right:1px solid var(--ln);overflow:auto;padding:6px;position:absolute;inset:0 auto 0 0;z-index:5;transform:translateX(-100%);transition:.2s}
+aside.open{transform:none}
+@media(min-width:800px){aside{position:static;transform:none}#bg{display:none}}
+ul{list-style:none;margin:0;padding-left:14px}aside>ul{padding:0}
+.row{padding:6px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row:hover{background:#1d2430}.row.sel{background:#22304a}
+.t{color:var(--mu);font-size:11px;margin-left:6px}.s{color:var(--cy)}
+#ed{flex:1;display:flex;flex-direction:column;min-width:0}
+#info{padding:6px 10px;color:var(--mu);font-size:12px;border-bottom:1px solid var(--ln)}
+textarea{flex:1;width:100%;background:var(--bg);color:var(--tx);border:0;padding:10px;font:13px/1.45 ui-monospace,Menlo,monospace;resize:none;outline:0;tab-size:4;white-space:pre}
+#msg{padding:6px 10px;font-size:12px;min-height:28px}
+#lg{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:9}
+#lg div{display:flex;flex-direction:column;gap:10px;width:min(320px,90vw)}
+input{background:#1d2430;color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:10px;font:inherit}
+</style></head><body>
+<div id="lg"><div><h1 style="font-size:18px">ClubKit Script Editor</h1>
+<input id="pw" type="password" placeholder="Password admin"><button class="p" id="go">Masuk</button><span id="le" style="color:var(--er)"></span></div></div>
+<header>
+<button id="bg">☰</button><h1>ClubKit Script Editor</h1>
+<button id="up">Upload .lua</button><input id="fi" type="file" accept=".lua,.txt" hidden>
+<select id="nt"><option>Script</option><option>LocalScript</option><option>ModuleScript</option><option>Folder</option></select>
+<button id="nw">+ Baru</button><button class="p" id="sv">Simpan</button>
+</header>
+<main>
+<aside id="tr"><ul id="root"></ul></aside>
+<section id="ed"><div id="info">Pilih script di daftar kiri</div><textarea id="tx" spellcheck="false" disabled></textarea><div id="msg"></div></section>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+let pw=sessionStorage.pw||'',cur=null,sel='root',selEl=null;
+const msg=(t,c)=>{$('#msg').textContent=t;$('#msg').style.color=c||'var(--mu)'};
+async function api(p,body){
+  const r=await fetch('/api/'+p,{method:body?'POST':'GET',headers:{'x-admin-password':pw,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||r.status);return j;
+}
+const iid=i=>i.engineInstance?.Id||i.path.split('/').pop();
+const cls=i=>Object.keys(i.engineInstance?.Details||{})[0]||'Instance';
+const isS=c=>['Script','LocalScript','ModuleScript'].includes(c);
+async function load(id,ul){
+  ul.innerHTML='<li class="row t">memuat…</li>';
+  const j=await api('list?id='+id);ul.innerHTML='';
+  (j.instances||[]).forEach(i=>node(i,ul));
+  if(!ul.children.length)ul.innerHTML='<li class="row t">kosong</li>';
+}
+function node(i,ul){
+  const li=document.createElement('li'),row=document.createElement('div'),c=cls(i),id=iid(i);
+  row.className='row';row.textContent=(isS(c)?'📄 ':i.hasChildren?'▸ ':'• ')+(i.engineInstance?.Name||id);
+  const t=document.createElement('span');t.className='t '+(isS(c)?'s':'');t.textContent=c;row.append(t);
+  const sub=document.createElement('ul');sub.hidden=true;li.append(row,sub);
+  row.onclick=async()=>{
+    if(selEl)selEl.classList.remove('sel');row.classList.add('sel');selEl=row;
+    if(isS(c)){await open(id,c);if(innerWidth<800)$('#tr').classList.remove('open');return}
+    sel=id;
+    if(sub.hidden&&!sub.children.length){try{await load(id,sub)}catch(e){msg(e.message,'var(--er)')}}
+    sub.hidden=!sub.hidden;
+  };
+  ul.append(li);
+}
+async function open(id,type){
+  msg('Membuka…');
+  try{const j=await api('get?id='+id);const e=j.engineInstance;
+    cur={id,type,name:e.Name};$('#tx').value=e.Details?.[type]?.Source||'';$('#tx').disabled=false;
+    $('#info').textContent=`${e.Name} · ${type}`;msg('Terbuka','var(--ok)');
+  }catch(e){msg(e.message,'var(--er)')}
+}
+async function wait(path){
+  for(let n=0;n<15;n++){
+    const o=await api('op?path='+encodeURIComponent(path));
+    if(o.done){if(o.error)throw new Error(o.error.message||'Operasi gagal');return}
+    await new Promise(r=>setTimeout(r,1500));
+  }
+  throw new Error('Timeout menunggu Roblox');
+}
+async function save(){
+  if(!cur)return msg('Belum ada script terbuka','var(--er)');
+  msg('Menyimpan…');
+  try{const o=await api('save',{id:cur.id,type:cur.type,source:$('#tx').value});
+    if(o.path)await wait(o.path);msg('Tersimpan ke game ✓','var(--ok)');
+  }catch(e){msg(e.message+' (pastikan script tidak terbuka di Studio)','var(--er)')}
+}
+async function create(){
+  const type=$('#nt').value;
+  if(sel==='root')return msg('Pilih dulu folder/service tujuan (mis. ServerScriptService)','var(--er)');
+  const name=prompt('Nama '+type+' baru:');if(!name)return;
+  msg('Membuat…');
+  try{const o=await api('create',{parent:sel,name,type,source:$('#tx').value&&!cur?$('#tx').value:''});
+    if(o.path)await wait(o.path);msg('Dibuat ✓ (buka ulang folder untuk melihat)','var(--ok)');
+  }catch(e){msg(e.message,'var(--er)')}
+}
+async function start(){
+  try{await load('root',$('#root'));sessionStorage.pw=pw;$('#lg').hidden=true}
+  catch(e){$('#le').textContent=e.message;$('#lg').hidden=false}
+}
+$('#go').onclick=()=>{pw=$('#pw').value;start()};
+$('#pw').onkeydown=e=>e.key==='Enter'&&$('#go').click();
+$('#bg').onclick=()=>$('#tr').classList.toggle('open');
+$('#sv').onclick=save;$('#nw').onclick=create;
+$('#up').onclick=()=>$('#fi').click();
+$('#fi').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  $('#tx').value=await f.text();$('#tx').disabled=false;
+  msg('File dimuat ke editor: tekan Simpan (menimpa script terbuka) atau pilih folder lalu + Baru');e.target.value=''};
+$('#tx').onkeydown=e=>{
+  if(e.key==='Tab'){e.preventDefault();const t=e.target,s=t.selectionStart;t.setRangeText('\t',s,t.selectionEnd,'end')}
+  if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();save()}
+};
+if(pw)start();
+</script></body></html>
