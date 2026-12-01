@@ -15,7 +15,7 @@ export function guard(req, res) {
   return { key, base: `${B}/universes/${u}/places/${p}/instances` };
 }
 
-export async function call(res, key, url, method = 'GET', body) {
+export async function call(res, key, url, method = 'GET', body, extra = {}) {
   try {
     const r = await fetch(url, {
       method,
@@ -24,7 +24,7 @@ export async function call(res, key, url, method = 'GET', body) {
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) return res.status(r.status).json({ error: j.message || j.error || `Roblox error ${r.status}` });
-    return res.status(200).json(j);
+    return res.status(200).json({ ...j, ...extra });
   } catch (e) {
     return res.status(502).json({ error: String(e.message || e) });
   }

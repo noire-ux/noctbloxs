@@ -8,5 +8,5 @@ export default async function handler(req, res) {
   if (size >= 1 && size <= 200) q.set('maxPageSize', String(size));
   if (req.query.pageToken) q.set('pageToken', String(req.query.pageToken));
   const qs = q.toString() ? `?${q}` : '';
-  return call(res, g.key, `${g.base}/${id}:listChildren${qs}`);
+  return call(res, g.key, `${g.base}/${id}:listChildren${qs}`, 'GET', undefined, { _maxPageSize: size || null });
 }
