@@ -17,6 +17,7 @@ aside.open{transform:none}
 ul{list-style:none;margin:0;padding-left:14px}aside>ul{padding:0}
 .row{padding:6px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row:hover{background:#1d2430}.row.sel{background:#22304a}
+.ar{display:inline-block;width:26px;text-align:center;color:var(--mu)}
 .t{color:var(--mu);font-size:11px;margin-left:6px}.s{color:var(--cy)}
 #ed{flex:1;display:flex;flex-direction:column;min-width:0}
 #info{padding:6px 10px;color:var(--mu);font-size:12px;border-bottom:1px solid var(--ln)}
@@ -32,7 +33,7 @@ input{background:#1d2430;color:var(--tx);border:1px solid var(--ln);border-radiu
 <button id="bg">☰</button><h1>ClubKit Script Editor</h1>
 <button id="up">Upload .lua</button><input id="fi" type="file" accept=".lua,.txt" hidden>
 <select id="nt"><option>Script</option><option>LocalScript</option><option>ModuleScript</option><option>Folder</option></select>
-<button id="nw">+ Baru</button><button class="p" id="sv">Simpan</button>
+<button id="rf">↻</button><button id="nw">+ Baru</button><button class="p" id="sv">Simpan</button>
 </header>
 <main>
 <aside id="tr"><ul id="root"></ul></aside>
@@ -52,21 +53,38 @@ const cls=i=>Object.keys(i.engineInstance?.Details||{})[0]||'Instance';
 const isS=c=>['Script','LocalScript','ModuleScript'].includes(c);
 async function load(id,ul){
   ul.innerHTML='<li class="row t">memuat…</li>';
-  const j=await done(await api('list?id='+id));ul.innerHTML='';
-  (j.instances||[]).forEach(i=>node(i,ul));
-  if(!ul.children.length)ul.innerHTML='<li class="row t">kosong</li>';
+  let all=[],tok='';
+  do{
+    const j=await done(await api('list?id='+id+(tok?'&pageToken='+encodeURIComponent(tok):'')));
+    all=all.concat(j.instances||[]);tok=j.nextPageToken||'';
+    ul.firstChild.textContent='memuat… ('+all.length+')';
+  }while(tok);
+  ul.innerHTML='';
+  all.forEach(i=>node(i,ul));
+  if(!all.length)ul.innerHTML='<li class="row t">kosong</li>';
+  return all.length;
 }
 function node(i,ul){
-  const li=document.createElement('li'),row=document.createElement('div'),c=cls(i),id=iid(i);
-  row.className='row';row.textContent=(isS(c)?'📄 ':i.hasChildren?'▸ ':'• ')+(i.engineInstance?.Name||id);
-  const t=document.createElement('span');t.className='t '+(isS(c)?'s':'');t.textContent=c;row.append(t);
-  const sub=document.createElement('ul');sub.hidden=true;li.append(row,sub);
+  const li=document.createElement('li'),row=document.createElement('div'),c=cls(i),id=iid(i),S=isS(c);
+  const sub=document.createElement('ul');sub.hidden=true;
+  const ar=document.createElement('span');ar.className='ar';ar.textContent=(i.hasChildren||!S)?'▸':'·';
+  const nm=document.createElement('span');nm.textContent=(S?'📄 ':'')+(i.engineInstance?.Name||id);
+  const t=document.createElement('span');t.className='t '+(S?'s':'');t.textContent=c==='Instance'?'':c;
+  row.className='row';row.append(ar,nm,t);li.append(row,sub);
+  const reload=async()=>{
+    try{const n=await load(id,sub);sub.hidden=false;ar.textContent=n?'▾':'·'}
+    catch(e){sub.innerHTML='';msg(e.message,'var(--er)')}
+  };
+  const toggle=async()=>{
+    if(sub.hidden){if(!sub.children.length)await reload();else{sub.hidden=false;ar.textContent='▾'}}
+    else{sub.hidden=true;ar.textContent='▸'}
+  };
+  row._reload=reload;
+  ar.onclick=e=>{e.stopPropagation();toggle()};
   row.onclick=async()=>{
-    if(selEl)selEl.classList.remove('sel');row.classList.add('sel');selEl=row;
-    if(isS(c)){await open(id,c);if(innerWidth<800)$('#tr').classList.remove('open');return}
-    sel=id;
-    if(sub.hidden&&!sub.children.length){try{await load(id,sub)}catch(e){msg(e.message,'var(--er)')}}
-    sub.hidden=!sub.hidden;
+    if(selEl)selEl.classList.remove('sel');row.classList.add('sel');selEl=row;sel=id;
+    if(S){await open(id,c);if(innerWidth<800)$('#tr').classList.remove('open')}
+    else toggle();
   };
   ul.append(li);
 }
@@ -103,7 +121,7 @@ async function create(){
   const name=prompt('Nama '+type+' baru:');if(!name)return;
   msg('Membuat…');
   try{const o=await api('create',{parent:sel,name,type,source:$('#tx').value&&!cur?$('#tx').value:''});
-    await done(o);msg('Dibuat ✓ (buka ulang folder untuk melihat)','var(--ok)');
+    await done(o);msg('Dibuat ✓','var(--ok)');if(selEl&&selEl._reload)await selEl._reload();
   }catch(e){msg(e.message,'var(--er)')}
 }
 async function start(){
@@ -113,6 +131,7 @@ async function start(){
 $('#go').onclick=()=>{pw=$('#pw').value;start()};
 $('#pw').onkeydown=e=>e.key==='Enter'&&$('#go').click();
 $('#bg').onclick=()=>$('#tr').classList.toggle('open');
+$('#rf').onclick=async()=>{msg('Memuat ulang…');try{if(selEl&&selEl._reload)await selEl._reload();else await load('root',$('#root'));msg('Selesai','var(--ok)')}catch(e){msg(e.message,'var(--er)')}};
 $('#sv').onclick=save;$('#nw').onclick=create;
 $('#up').onclick=()=>$('#fi').click();
 $('#fi').onchange=async e=>{const f=e.target.files[0];if(!f)return;
