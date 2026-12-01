@@ -52,7 +52,7 @@ const cls=i=>Object.keys(i.engineInstance?.Details||{})[0]||'Instance';
 const isS=c=>['Script','LocalScript','ModuleScript'].includes(c);
 async function load(id,ul){
   ul.innerHTML='<li class="row t">memuat…</li>';
-  const j=await api('list?id='+id);ul.innerHTML='';
+  const j=await done(await api('list?id='+id));ul.innerHTML='';
   (j.instances||[]).forEach(i=>node(i,ul));
   if(!ul.children.length)ul.innerHTML='<li class="row t">kosong</li>';
 }
@@ -72,24 +72,29 @@ function node(i,ul){
 }
 async function open(id,type){
   msg('Membuka…');
-  try{const j=await api('get?id='+id);const e=j.engineInstance;
+  try{const j=await done(await api('get?id='+id));const e=j.engineInstance;
     cur={id,type,name:e.Name};$('#tx').value=e.Details?.[type]?.Source||'';$('#tx').disabled=false;
     $('#info').textContent=`${e.Name} · ${type}`;msg('Terbuka','var(--ok)');
   }catch(e){msg(e.message,'var(--er)')}
 }
 async function wait(path){
-  for(let n=0;n<15;n++){
+  for(let n=0;n<25;n++){
     const o=await api('op?path='+encodeURIComponent(path));
-    if(o.done){if(o.error)throw new Error(o.error.message||'Operasi gagal');return}
-    await new Promise(r=>setTimeout(r,1500));
+    if(o.done)return o;
+    await new Promise(r=>setTimeout(r,1000));
   }
   throw new Error('Timeout menunggu Roblox');
+}
+async function done(o){
+  if(!o.done&&o.path&&o.path.includes('/operations/'))o=await wait(o.path);
+  if(o.error)throw new Error(o.error.message||'Operasi gagal');
+  return o.response||o;
 }
 async function save(){
   if(!cur)return msg('Belum ada script terbuka','var(--er)');
   msg('Menyimpan…');
   try{const o=await api('save',{id:cur.id,type:cur.type,source:$('#tx').value});
-    if(o.path)await wait(o.path);msg('Tersimpan ke game ✓','var(--ok)');
+    await done(o);msg('Tersimpan ke game ✓','var(--ok)');
   }catch(e){msg(e.message+' (pastikan script tidak terbuka di Studio)','var(--er)')}
 }
 async function create(){
@@ -98,7 +103,7 @@ async function create(){
   const name=prompt('Nama '+type+' baru:');if(!name)return;
   msg('Membuat…');
   try{const o=await api('create',{parent:sel,name,type,source:$('#tx').value&&!cur?$('#tx').value:''});
-    if(o.path)await wait(o.path);msg('Dibuat ✓ (buka ulang folder untuk melihat)','var(--ok)');
+    await done(o);msg('Dibuat ✓ (buka ulang folder untuk melihat)','var(--ok)');
   }catch(e){msg(e.message,'var(--er)')}
 }
 async function start(){
